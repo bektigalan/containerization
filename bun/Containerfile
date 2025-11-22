@@ -1,0 +1,39 @@
+# ---- Base Stage ----
+# Use the official Bun image, which is lightweight and fast.
+FROM oven/bun:1-slim as base
+WORKDIR /usr/src/app
+
+# ---- Dependencies Stage ----
+# Install all dependencies, including devDependencies needed for the build.
+# This layer is cached to speed up future builds if dependencies don't change.
+FROM base as deps
+COPY package.json package-lock.json* bun.lockb* ./
+# Using --frozen-lockfile is best practice for production to ensure reproducible builds.
+# If you get an error that the lockfile is not up to date, run `bun install` locally first.
+RUN bun install
+
+# ---- Build Stage ----
+# Build the Vite application.
+FROM base as build
+COPY --from=deps /usr/src/app/node_modules ./node_modules
+COPY . .
+RUN bun run build
+
+# ---- Production Stage ----
+# This is the final, lean image for serving the application.
+# We use a static web server to serve the built files.
+# Caddy is a great, simple, and secure choice.
+FROM caddy:2-alpine
+
+# Set working directory for Caddy
+WORKDIR /usr/share/caddy
+
+# Copy the built assets from the 'build' stage into the /app sub-directory.
+# Access using https://localhost:3000/app
+COPY --from=build /usr/src/app/dist ./app/
+
+# Copy our custom Caddyfile to configure the server for SPA.
+COPY Caddyfile /etc/caddy/Caddyfile
+
+# The base caddy image will automatically run using this Caddyfile.
+# No CMD is needed.
